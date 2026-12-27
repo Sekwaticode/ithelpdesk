@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Role } from "./constants.ts";
-import { type Db, transaction } from "./db.ts";
+import type { Db } from "./db.ts";
 import { AppError, text } from "./errors.ts";
 
 export type User = { id: number; name: string; email: string; role: Role };
@@ -10,7 +10,6 @@ const derive = promisify(scrypt) as (password: string, salt: string, length: num
 const SESSION_DAYS = 30;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 15 * 60_000;
-const failures = new Map<string, { count: number; resetAt: number }>();
 
 async function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
@@ -41,85 +40,91 @@ export async function registerUser(db: Db, input: { name: unknown; email: unknow
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError("Enter a valid email address.");
   const hash = await hashPassword(checkPassword(input.password));
 
-  return transaction(db, () => {
-    if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) {
+  return db.transaction(async (tx) => {
+    if ((await tx.query("SELECT 1 FROM users WHERE email = $1", [email])).length) {
       throw new AppError("An account with that email already exists.");
     }
-    const role: Role = db.prepare("SELECT 1 FROM users LIMIT 1").get() ? "requester" : "admin";
-    const { lastInsertRowid } = db
-      .prepare("INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(name, email, hash, role, new Date().toISOString());
-    return { id: Number(lastInsertRowid), name, email, role };
+    const role: Role = (await tx.query("SELECT 1 FROM users LIMIT 1")).length ? "requester" : "admin";
+    const [{ id }] = await tx.query<{ id: number }>(
+      "INSERT INTO users (name, email, password_hash, role, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [name, email, hash, role, new Date().toISOString()],
+    );
+    return { id, name, email, role };
   });
 }
 
 export async function authenticate(db: Db, emailInput: unknown, password: unknown): Promise<User> {
   const email = normalizeEmail(emailInput);
   const now = Date.now();
-  for (const [key, entry] of failures) if (entry.resetAt <= now) failures.delete(key);
-  const entry = failures.get(email) ?? { count: 0, resetAt: now + FAILURE_WINDOW_MS };
-  if (entry.count >= MAX_FAILURES) throw new AppError("Too many attempts. Try again in 15 minutes.");
+  await db.query("DELETE FROM login_failures WHERE reset_at <= $1", [new Date(now).toISOString()]);
   // Counted before the slow hash so parallel guesses cannot slip past the limit.
-  entry.count++;
-  failures.set(email, entry);
+  const [{ count }] = await db.query<{ count: number }>(
+    `INSERT INTO login_failures (email, count, reset_at) VALUES ($1, 1, $2)
+     ON CONFLICT (email) DO UPDATE SET count = login_failures.count + 1 RETURNING count`,
+    [email, new Date(now + FAILURE_WINDOW_MS).toISOString()],
+  );
+  if (count > MAX_FAILURES) throw new AppError("Too many attempts. Try again in 15 minutes.");
 
-  const row = db.prepare("SELECT id, name, email, role, password_hash FROM users WHERE email = ?").get(email) as
-    | (User & { password_hash: string })
-    | undefined;
+  const [row] = await db.query<User & { password_hash: string }>(
+    "SELECT id, name, email, role, password_hash FROM users WHERE email = $1", [email],
+  );
   const candidate = typeof password === "string" ? password.slice(0, 200) : "";
   const matches = await passwordMatches(candidate, row?.password_hash ?? DUMMY_HASH);
   if (!row || !matches) throw new AppError("Incorrect email or password.");
-  failures.delete(email);
+  await db.query("DELETE FROM login_failures WHERE email = $1", [email]);
   return { id: row.id, name: row.name, email: row.email, role: row.role };
 }
 
-export function createSession(db: Db, userId: number) {
+export async function createSession(db: Db, userId: number) {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(new Date().toISOString());
-  db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .run(sha256(token), userId, expires.toISOString());
+  await db.query("DELETE FROM sessions WHERE expires_at <= $1", [new Date().toISOString()]);
+  await db.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+    [sha256(token), userId, expires.toISOString()]);
   return { token, expires };
 }
 
-export function sessionUser(db: Db, token: string): User | undefined {
-  return db
-    .prepare(`SELECT u.id, u.name, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id
-              WHERE s.token_hash = ? AND s.expires_at > ?`)
-    .get(sha256(token), new Date().toISOString()) as User | undefined;
+export async function sessionUser(db: Db, token: string): Promise<User | undefined> {
+  const [user] = await db.query<User>(
+    `SELECT u.id, u.name, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > $2`,
+    [sha256(token), new Date().toISOString()],
+  );
+  return user;
 }
 
-export function deleteSession(db: Db, token: string) {
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+export async function deleteSession(db: Db, token: string) {
+  await db.query("DELETE FROM sessions WHERE token_hash = $1", [sha256(token)]);
 }
 
 function requireAdmin(viewer: User) {
   if (viewer.role !== "admin") throw new AppError("Only admins can manage users.");
 }
 
-export function listUsers(db: Db, viewer: User): User[] {
+export async function listUsers(db: Db, viewer: User): Promise<User[]> {
   requireAdmin(viewer);
-  return db.prepare("SELECT id, name, email, role FROM users ORDER BY name, id").all() as User[];
+  return db.query("SELECT id, name, email, role FROM users ORDER BY name, id");
 }
 
-export function listStaff(db: Db): Pick<User, "id" | "name">[] {
-  return db.prepare("SELECT id, name FROM users WHERE role <> 'requester' ORDER BY name, id").all() as User[];
+export function listStaff(db: Db): Promise<Pick<User, "id" | "name">[]> {
+  return db.query("SELECT id, name FROM users WHERE role <> 'requester' ORDER BY name, id");
 }
 
-export function setRole(db: Db, viewer: User, userId: number, role: Role) {
+export async function setRole(db: Db, viewer: User, userId: number, role: Role) {
   requireAdmin(viewer);
-  transaction(db, () => {
-    const target = db.prepare("SELECT role FROM users WHERE id = ?").get(userId) as { role: Role } | undefined;
+  await db.transaction(async (tx) => {
+    const [target] = await tx.query<{ role: Role }>("SELECT role FROM users WHERE id = $1", [userId]);
     if (!target) throw new AppError("User not found.");
-    const admins = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number };
+    const [admins] = await tx.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM users WHERE role = 'admin'");
     if (target.role === "admin" && role !== "admin" && admins.n === 1) {
       throw new AppError("There must be at least one admin.");
     }
-    db.prepare("UPDATE users SET role = ? WHERE id = ?").run(role, userId);
+    await tx.query("UPDATE users SET role = $1 WHERE id = $2", [role, userId]);
     if (role === "requester") {
       // Requesters cannot hold work, so their unfinished tickets go back to the queue.
-      db.prepare("UPDATE tickets SET assignee_id = NULL WHERE assignee_id = ? AND status NOT IN ('resolved','closed')")
-        .run(userId);
+      await tx.query(
+        "UPDATE tickets SET assignee_id = NULL WHERE assignee_id = $1 AND status NOT IN ('resolved','closed')", [userId],
+      );
     }
   });
 }
@@ -128,9 +133,9 @@ export function setRole(db: Db, viewer: User, userId: number, role: Role) {
 export async function resetPassword(db: Db, viewer: User, userId: number, password: unknown) {
   requireAdmin(viewer);
   const hash = await hashPassword(checkPassword(password));
-  transaction(db, () => {
-    const { changes } = db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, userId);
-    if (!changes) throw new AppError("User not found.");
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  await db.transaction(async (tx) => {
+    const changed = await tx.query("UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id", [hash, userId]);
+    if (!changed.length) throw new AppError("User not found.");
+    await tx.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
   });
 }

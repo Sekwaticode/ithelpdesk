@@ -15,13 +15,35 @@ Needs Node.js 22.18 or newer.
 
 ```sh
 npm install
+npm run db:setup
 npm run dev
 ```
+
+Before `db:setup`, set up the database as described next.
 
 Open http://localhost:3000 and create an account. **The first account becomes the admin**, so create yours before sharing
 the address. Later accounts start as requesters; promote them on the Users page.
 
 To try it with demo data, run `npm run seed` on an empty database. It prints the demo sign-ins.
+
+## Set up the database
+
+Data is stored in Postgres, hosted on Supabase. Sign-in is the app's own; Supabase Auth is not used.
+
+1. In the Supabase project, open **Connect** and copy the **Transaction pooler** connection string (port 6543).
+2. Copy `.env.example` to `.env.local` and set `DATABASE_URL` to that string, with your database password filled in.
+3. Run `npm run db:setup` to create the tables. It is safe to run again.
+
+Connections are encrypted. To also verify the server's certificate, download it from Supabase's database settings and set
+`DATABASE_CA_CERT` to its contents.
+
+## Design
+
+The app follows the Corbel style in its black and white palette. Its tokens and classes are in `src/app/globals.css`.
+Sign in and open `/style-guide` to see the original Corbel dashboard, which shows sample sales data, not help desk data.
+
+Styling uses Tailwind CSS and the shadcn/ui layout: `npx shadcn@latest add <name>` puts components in
+`src/components/ui`, and they pick up the Corbel colours. The first build downloads the Urbanist font from Google.
 
 ## Commands
 
@@ -29,13 +51,13 @@ To try it with demo data, run `npm run seed` on an empty database. It prints the
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build`, then `npm start` | Production server |
-| `npm test` | Tests |
+| `npm run db:setup` | Create the database tables |
+| `npm test` | Tests, on an in-memory Postgres |
 | `npm run typecheck` | Type check |
 
-## Data and hosting
+## Hosting on Netlify
 
-Data is stored in the SQLite file `data/helpdesk.db`, which Git ignores. Set `HELPDESK_DB` to use another path.
+Set `DATABASE_URL` in the site's environment variables, and run `npm run db:setup` and create the admin account before the
+first deploy. Deploy previews that share this `DATABASE_URL` use the same live data.
 
-Host it on a server with a persistent disk and run a single instance. Serverless hosts such as Netlify and Vercel do not
-keep local files, so they would lose the data. Serve it over HTTPS, and have the proxy set `X-Forwarded-Proto`. Anyone who
-can reach the site can register as a requester. The app does not send email.
+On another host, serve the app over HTTPS and have the proxy set `X-Forwarded-Proto`. Anyone who can reach the site can register as a requester. The app does not send email.

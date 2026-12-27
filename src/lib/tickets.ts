@@ -2,7 +2,7 @@ import {
   CATEGORIES, LABELS, PRIORITIES, SLA_HOURS, STATUSES, oneOf,
   type Category, type Priority, type Status, type View,
 } from "./constants.ts";
-import { type Db, transaction } from "./db.ts";
+import type { Db } from "./db.ts";
 import { AppError, text } from "./errors.ts";
 import type { User } from "./users.ts";
 
@@ -38,97 +38,99 @@ function choice<T extends string>(options: readonly T[], value: unknown, label: 
   return result;
 }
 
-function addEntry(db: Db, ticketId: number, authorId: number, kind: Entry["kind"], body: string, now: string) {
-  db.prepare("INSERT INTO entries (ticket_id, author_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(ticketId, authorId, kind, body, now);
+async function addEntry(db: Db, ticketId: number, authorId: number, kind: Entry["kind"], body: string, now: string) {
+  await db.query("INSERT INTO entries (ticket_id, author_id, kind, body, created_at) VALUES ($1, $2, $3, $4, $5)",
+    [ticketId, authorId, kind, body, now]);
 }
 
-export function createTicket(
+export async function createTicket(
   db: Db, viewer: User,
   input: { title: unknown; description: unknown; category: unknown; priority: unknown },
   now = new Date().toISOString(),
-): number {
+): Promise<number> {
   const title = text(input.title, "Title", 140);
   const description = text(input.description, "Description", 10_000);
   const category = choice(CATEGORIES, input.category, "category");
   const priority = choice(PRIORITIES, input.priority, "priority");
-  const { lastInsertRowid } = db
-    .prepare(`INSERT INTO tickets (title, description, category, priority, requester_id, created_at, updated_at, due_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(title, description, category, priority, viewer.id, now, now, dueAt(now, priority));
-  return Number(lastInsertRowid);
+  const [{ id }] = await db.query<{ id: number }>(
+    `INSERT INTO tickets (title, description, category, priority, requester_id, created_at, updated_at, due_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [title, description, category, priority, viewer.id, now, now, dueAt(now, priority)],
+  );
+  return id;
 }
 
+/** Ids are Postgres integers; a larger number would be a database error rather than "not found". */
+const isId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+
 /** Returns undefined both for missing tickets and for ones the viewer may not see. */
-export function getTicket(db: Db, viewer: User, id: number): Ticket | undefined {
-  if (!Number.isSafeInteger(id)) return undefined;
-  const ticket = db.prepare(`${SELECT} WHERE t.id = ?`).get(id) as Ticket | undefined;
+export async function getTicket(db: Db, viewer: User, id: number): Promise<Ticket | undefined> {
+  if (!isId(id)) return undefined;
+  const [ticket] = await db.query<Ticket>(`${SELECT} WHERE t.id = $1`, [id]);
   return ticket && (isStaff(viewer) || ticket.requester_id === viewer.id) ? ticket : undefined;
 }
 
-function requireTicket(db: Db, viewer: User, id: number): Ticket {
-  const ticket = getTicket(db, viewer, id);
+async function requireTicket(db: Db, viewer: User, id: number): Promise<Ticket> {
+  const ticket = await getTicket(db, viewer, id);
   if (!ticket) throw new AppError("Ticket not found.");
   return ticket;
 }
 
-export function getEntries(db: Db, viewer: User, ticketId: number): Entry[] {
-  requireTicket(db, viewer, ticketId);
-  return db
-    .prepare(`SELECT e.id, e.kind, e.body, e.author_id, u.name AS author_name, e.created_at
-              FROM entries e JOIN users u ON u.id = e.author_id
-              WHERE e.ticket_id = ? ${isStaff(viewer) ? "" : "AND e.kind <> 'note'"} ORDER BY e.id`)
-    .all(ticketId) as Entry[];
+export async function getEntries(db: Db, viewer: User, ticketId: number): Promise<Entry[]> {
+  await requireTicket(db, viewer, ticketId);
+  return db.query(
+    `SELECT e.id, e.kind, e.body, e.author_id, u.name AS author_name, e.created_at
+     FROM entries e JOIN users u ON u.id = e.author_id
+     WHERE e.ticket_id = $1 ${isStaff(viewer) ? "" : "AND e.kind <> 'note'"} ORDER BY e.id`,
+    [ticketId],
+  );
 }
 
-export function listTickets(db: Db, viewer: User, filters: Filters) {
+export async function listTickets(db: Db, viewer: User, filters: Filters) {
   const where: string[] = [];
   const params: (string | number)[] = [];
-  const add = (sql: string, ...values: (string | number)[]) => {
-    where.push(sql);
-    params.push(...values);
-  };
-  if (!isStaff(viewer)) add("t.requester_id = ?", viewer.id);
-  if (filters.view !== "all") add(ACTIVE);
-  if (filters.view === "mine") add("t.assignee_id = ?", viewer.id);
-  if (filters.view === "unassigned") add("t.assignee_id IS NULL");
-  if (filters.view === "overdue") add("t.due_at < ?", new Date().toISOString());
-  if (filters.priority) add("t.priority = ?", filters.priority);
-  if (filters.category) add("t.category = ?", filters.category);
-  const q = filters.q?.trim().slice(0, 200);
+  /** Adds a value and returns its placeholder. */
+  const param = (value: string | number) => `$${params.push(value)}`;
+  if (!isStaff(viewer)) where.push(`t.requester_id = ${param(viewer.id)}`);
+  if (filters.view !== "all") where.push(ACTIVE);
+  if (filters.view === "mine") where.push(`t.assignee_id = ${param(viewer.id)}`);
+  if (filters.view === "unassigned") where.push("t.assignee_id IS NULL");
+  if (filters.view === "overdue") where.push(`t.due_at < ${param(new Date().toISOString())}`);
+  if (filters.priority) where.push(`t.priority = ${param(filters.priority)}`);
+  if (filters.category) where.push(`t.category = ${param(filters.category)}`);
+  const q = filters.q?.replaceAll("\0", "").trim().slice(0, 200);
   if (q) {
-    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-    add(
-      `(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR r.name LIKE ? ESCAPE '\\' OR CAST(t.id AS TEXT) = ?)`,
-      like, like, like, q.replace(/^#/, ""),
-    );
+    const like = param(`%${q.replace(/[\\%_]/g, "\\$&")}%`);
+    const number = param(q.replace(/^#/, ""));
+    where.push(`(t.title ILIKE ${like} OR t.description ILIKE ${like} OR r.name ILIKE ${like} OR t.id::text = ${number})`);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const { total } = db
-    .prepare(`SELECT COUNT(*) AS total FROM tickets t JOIN users r ON r.id = t.requester_id ${clause}`)
-    .get(...params) as { total: number };
+  const [{ total }] = await db.query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM tickets t JOIN users r ON r.id = t.requester_id ${clause}`, params,
+  );
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.trunc(filters.page || 1)), pages);
   const order = filters.view === "all" ? "t.updated_at DESC, t.id DESC" : "t.due_at, t.id";
-  const tickets = db
-    .prepare(`${SELECT} ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE) as Ticket[];
+  const tickets = await db.query<Ticket>(
+    `${SELECT} ${clause} ORDER BY ${order} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`, params,
+  );
   return { tickets, total, page, pages };
 }
 
-export function countViews(db: Db, viewer: User): Record<View, number> {
-  const scope = isStaff(viewer) ? "" : "WHERE t.requester_id = ?";
-  return db
-    .prepare(`SELECT COUNT(*) AS "all",
-        COUNT(*) FILTER (WHERE ${ACTIVE}) AS active,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id = ?) AS mine,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id IS NULL) AS unassigned,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.due_at < ?) AS overdue
-      FROM tickets t ${scope}`)
-    .get(viewer.id, new Date().toISOString(), ...(scope ? [viewer.id] : [])) as Record<View, number>;
+export async function countViews(db: Db, viewer: User): Promise<Record<View, number>> {
+  const [counts] = await db.query<Record<View, number>>(
+    `SELECT COUNT(*)::int AS "all",
+       COUNT(*) FILTER (WHERE ${ACTIVE})::int AS active,
+       COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id = $1)::int AS mine,
+       COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id IS NULL)::int AS unassigned,
+       COUNT(*) FILTER (WHERE ${ACTIVE} AND t.due_at < $2)::int AS overdue
+     FROM tickets t ${isStaff(viewer) ? "" : "WHERE t.requester_id = $1"}`,
+    [viewer.id, new Date().toISOString()],
+  );
+  return counts;
 }
 
-export function updateTicket(
+export async function updateTicket(
   db: Db, viewer: User, id: number,
   input: { status: unknown; priority: unknown; category: unknown; assigneeId: number | null },
 ) {
@@ -137,8 +139,8 @@ export function updateTicket(
   const priority = choice(PRIORITIES, input.priority, "priority");
   const category = choice(CATEGORIES, input.category, "category");
 
-  transaction(db, () => {
-    const ticket = requireTicket(db, viewer, id);
+  await db.transaction(async (tx) => {
+    const ticket = await requireTicket(tx, viewer, id);
     const changes: string[] = [];
     if (status !== ticket.status) changes.push(`changed status from ${LABELS[ticket.status]} to ${LABELS[status]}`);
     if (priority !== ticket.priority) changes.push(`changed priority from ${LABELS[ticket.priority]} to ${LABELS[priority]}`);
@@ -147,36 +149,38 @@ export function updateTicket(
       if (input.assigneeId === null) {
         changes.push("removed the assignee");
       } else {
-        const assignee = db.prepare("SELECT name FROM users WHERE id = ? AND role <> 'requester'").get(input.assigneeId) as
-          | { name: string }
-          | undefined;
+        const [assignee] = isId(input.assigneeId)
+          ? await tx.query<{ name: string }>("SELECT name FROM users WHERE id = $1 AND role <> 'requester'", [input.assigneeId])
+          : [];
         if (!assignee) throw new AppError("Choose a valid assignee.");
         changes.push(`assigned this to ${assignee.name}`);
       }
     }
     if (!changes.length) return;
     const now = new Date().toISOString();
-    db.prepare(`UPDATE tickets SET status = ?, priority = ?, category = ?, assignee_id = ?, due_at = ?, updated_at = ?
-                WHERE id = ?`)
-      .run(status, priority, category, input.assigneeId, dueAt(ticket.created_at, priority), now, id);
-    for (const change of changes) addEntry(db, id, viewer.id, "event", change, now);
+    await tx.query(
+      `UPDATE tickets SET status = $1, priority = $2, category = $3, assignee_id = $4, due_at = $5, updated_at = $6
+       WHERE id = $7`,
+      [status, priority, category, input.assigneeId, dueAt(ticket.created_at, priority), now, id],
+    );
+    for (const change of changes) await addEntry(tx, id, viewer.id, "event", change, now);
   });
 }
 
-export function addComment(db: Db, viewer: User, id: number, input: { body: unknown; internal: boolean }) {
+export async function addComment(db: Db, viewer: User, id: number, input: { body: unknown; internal: boolean }) {
   const body = text(input.body, "Message", 10_000);
   if (input.internal && !isStaff(viewer)) throw new AppError("Only support staff can add internal notes.");
-  transaction(db, () => {
-    const ticket = requireTicket(db, viewer, id);
+  await db.transaction(async (tx) => {
+    const ticket = await requireTicket(tx, viewer, id);
     if (ticket.status === "closed" && !input.internal) {
       throw new AppError("This ticket is closed. Open a new ticket if you still need help.");
     }
     const now = new Date().toISOString();
-    addEntry(db, id, viewer.id, input.internal ? "note" : "reply", body, now);
+    await addEntry(tx, id, viewer.id, input.internal ? "note" : "reply", body, now);
     // A requester's reply puts a waiting or resolved ticket back in the queue.
     const reopen =
       !input.internal && viewer.id === ticket.requester_id && (ticket.status === "waiting" || ticket.status === "resolved");
-    db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(reopen ? "open" : ticket.status, now, id);
-    if (reopen) addEntry(db, id, viewer.id, "event", "reopened this by replying", now);
+    await tx.query("UPDATE tickets SET status = $1, updated_at = $2 WHERE id = $3", [reopen ? "open" : ticket.status, now, id]);
+    if (reopen) await addEntry(tx, id, viewer.id, "event", "reopened this by replying", now);
   });
 }

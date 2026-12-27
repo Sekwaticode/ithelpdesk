@@ -12,7 +12,7 @@ import { authenticate, registerUser, resetPassword, setRole } from "@/lib/users"
 export type FormState = { error?: string; ok?: string };
 
 /** Turns expected errors into a form message; anything else still surfaces as a crash. */
-async function attempt(ok: string, fn: () => unknown): Promise<FormState> {
+async function attempt(ok: string, fn: () => Promise<unknown>): Promise<FormState> {
   try {
     await fn();
     return { ok };
@@ -47,8 +47,8 @@ export async function logoutAction() {
 export async function createTicketAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
   let id = 0;
-  const state = await attempt("", () => {
-    id = createTicket(getDb(), user, {
+  const state = await attempt("", async () => {
+    id = await createTicket(getDb(), user, {
       title: form.get("title"),
       description: form.get("description"),
       category: form.get("category"),
@@ -86,10 +86,10 @@ export async function commentAction(id: number, _: FormState, form: FormData): P
 
 export async function setRoleAction(userId: number, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
-  const state = await attempt("Role saved.", () => {
+  const state = await attempt("Role saved.", async () => {
     const role = oneOf(ROLES, form.get("role"));
     if (!role) throw new AppError("Choose a valid role.");
-    setRole(getDb(), user, userId, role);
+    await setRole(getDb(), user, userId, role);
   });
   revalidatePath("/", "layout");
   return state;

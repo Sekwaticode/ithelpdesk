@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { loginAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { Logo } from "@/components/ticket-ui";
 import { currentUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -11,6 +12,7 @@ export default async function LoginPage() {
   if (await currentUser()) redirect("/");
   return (
     <main className="auth">
+      <Logo />
       <h1>IT Help Desk</h1>
       <p>Sign in to report a problem or check on a ticket.</p>
       <ActionForm action={loginAction} submit="Sign in" className="stack">

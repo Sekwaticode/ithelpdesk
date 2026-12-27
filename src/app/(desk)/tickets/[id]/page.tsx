@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { commentAction, updateTicketAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
-import { Options, PriorityTag, StatusBadge } from "@/components/ui";
+import { Avatar, Options, PriorityTag, StatusBadge } from "@/components/ticket-ui";
 import { CATEGORIES, LABELS, PRIORITIES, STATUSES } from "@/lib/constants";
 import { getDb } from "@/lib/db";
 import { requireUser } from "@/lib/session";
@@ -17,10 +17,11 @@ export async function generateMetadata({ params }: PageProps<"/tickets/[id]">): 
 export default async function TicketPage({ params }: PageProps<"/tickets/[id]">) {
   const user = await requireUser();
   const db = getDb();
-  const ticket = getTicket(db, user, Number((await params).id));
+  const ticket = await getTicket(db, user, Number((await params).id));
   if (!ticket) notFound();
-  const entries = getEntries(db, user, ticket.id);
+  const entries = await getEntries(db, user, ticket.id);
   const staff = isStaff(user);
+  const assignees = staff ? await listStaff(db) : [];
   const closed = ticket.status === "closed";
 
   return (
@@ -34,7 +35,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
       <div className="ticket">
         <section aria-label="Conversation">
           <article className="post">
-            <header><strong>{ticket.requester_name}</strong> <span className="hint">{ago(ticket.created_at)}</span></header>
+            <header><Avatar name={ticket.requester_name} /><strong>{ticket.requester_name}</strong> <span className="hint">{ago(ticket.created_at)}</span></header>
             <p>{ticket.description}</p>
           </article>
           {entries.map((entry) =>
@@ -43,6 +44,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
             ) : (
               <article key={entry.id} className={`post ${entry.kind}`}>
                 <header>
+                  <Avatar name={entry.author_name} />
                   <strong>{entry.author_name}</strong> <span className="hint">{ago(entry.created_at)}</span>
                   {entry.kind === "note" && <span className="badge">Internal note</span>}
                 </header>
@@ -79,7 +81,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
               <label>Status<select name="status" defaultValue={ticket.status}><Options values={STATUSES} /></select></label>
               <label>Assignee<select name="assignee" defaultValue={ticket.assignee_id ?? ""}>
                 <option value="">Unassigned</option>
-                {listStaff(db).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                {assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
               </select></label>
               <label>Priority<select name="priority" defaultValue={ticket.priority}><Options values={PRIORITIES} /></select></label>
               <label>Category<select name="category" defaultValue={ticket.category}><Options values={CATEGORIES} /></select></label>

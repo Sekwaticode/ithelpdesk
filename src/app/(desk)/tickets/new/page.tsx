@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { createTicketAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
-import { Options } from "@/components/ui";
+import { Options } from "@/components/ticket-ui";
 import { CATEGORIES, PRIORITIES } from "@/lib/constants";
 import { requireUser } from "@/lib/session";
 

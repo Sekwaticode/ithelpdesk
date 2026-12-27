@@ -1,7 +1,10 @@
+import { LayoutGrid, LogOut, Plus, Users } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { logoutAction } from "@/app/actions";
-import { NavLink } from "@/components/nav-link";
+import { DockLink, ViewTab } from "@/components/nav-link";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Avatar, Logo } from "@/components/ticket-ui";
 import { LABELS, VIEWS } from "@/lib/constants";
 import { getDb } from "@/lib/db";
 import { requireUser } from "@/lib/session";
@@ -9,29 +12,36 @@ import { countViews, isStaff } from "@/lib/tickets";
 
 export default async function DeskLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const counts = countViews(getDb(), user);
+  const counts = await countViews(getDb(), user);
   const views = isStaff(user) ? VIEWS : (["active", "all"] as const);
   return (
     <div className="shell">
-      <aside>
-        <Link href="/" className="brand">IT Help Desk</Link>
-        <Link href="/tickets/new" className="button">New ticket</Link>
+      <header className="topbar">
+        <Link href="/" className="brand"><Logo />IT Help Desk</Link>
         <Suspense>
-          <nav aria-label="Main">
+          <nav className="tabs" aria-label="Queues">
             {views.map((view) => (
-              <NavLink key={view} href={`/?view=${view}`} view={view}>
+              <ViewTab key={view} view={view}>
                 {LABELS[view]} <span className={view === "overdue" && counts.overdue ? "count alert" : "count"}>{counts[view]}</span>
-              </NavLink>
+              </ViewTab>
             ))}
-            {user.role === "admin" && <NavLink href="/users">Users</NavLink>}
           </nav>
         </Suspense>
         <div className="account">
-          <strong>{user.name}</strong>
-          <span className="hint">{LABELS[user.role]}</span>
-          <form action={logoutAction}><button className="link">Sign out</button></form>
+          <div className="what"><strong>{user.name}</strong><span className="hint">{LABELS[user.role]}</span></div>
+          <Avatar name={user.name} />
         </div>
-      </aside>
+      </header>
+      <nav className="dock" aria-label="Tools">
+        <DockLink href="/" label="Tickets"><LayoutGrid size={18} aria-hidden="true" /></DockLink>
+        <DockLink href="/tickets/new" label="New ticket"><Plus size={18} aria-hidden="true" /></DockLink>
+        {user.role === "admin" && <DockLink href="/users" label="Users"><Users size={18} aria-hidden="true" /></DockLink>}
+        <hr />
+        <ThemeToggle />
+        <form action={logoutAction}>
+          <button aria-label="Sign out"><LogOut size={18} aria-hidden="true" /><span className="tip" aria-hidden="true">Sign out</span></button>
+        </form>
+      </nav>
       <main>{children}</main>
     </div>
   );

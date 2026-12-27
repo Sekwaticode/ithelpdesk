@@ -17,7 +17,7 @@ export async function requireUser() {
 }
 
 export async function signIn(userId: number) {
-  const { token, expires } = createSession(getDb(), userId);
+  const { token, expires } = await createSession(getDb(), userId);
   const https = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim() === "https";
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: https, path: "/", expires });
 }
@@ -25,6 +25,6 @@ export async function signIn(userId: number) {
 export async function signOut() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
-  if (token) deleteSession(getDb(), token);
+  if (token) await deleteSession(getDb(), token);
   jar.delete(COOKIE);
 }

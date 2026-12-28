@@ -12,9 +12,10 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node scripts/test.ts",
-    "db:start": "supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta,realtime",
+    "db:start": "supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta",
     "db:stop": "supabase stop",
     "db:push": "node --env-file-if-exists=.env.local scripts/push.ts",
+    "demo:alert": "node --env-file-if-exists=.env.local scripts/demo-alert.ts",
     "seed": "node --env-file-if-exists=.env.local scripts/seed.ts",
     "seed:history": "node --env-file-if-exists=.env.local scripts/seed-history.ts"
   },

@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { signOutAction } from "@/app/login/actions";
-import { DockLinks, KeepFresh, Notifications, Tabs } from "@/components/nav";
+import { KeepFresh } from "@/components/keep-fresh";
+import { DockLinks, Notifications, Tabs } from "@/components/nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Avatar, Logo } from "@/components/ticket-ui";
 import { HOME, LABELS } from "@/lib/constants";
@@ -17,7 +18,7 @@ export async function Shell({ profile, children }: { profile: Profile; children:
   const cookie = `seen-${profile.id}`;
   return (
     <div className="shell">
-      <KeepFresh />
+      <KeepFresh live={profile.role === "technician"} />
       <header className="topbar">
         <Link href={HOME} className="brand">
           <Logo /><span className="grid leading-tight">TriageDesk<small className="hint">{profile.company?.name ?? "IT support"}</small></span>

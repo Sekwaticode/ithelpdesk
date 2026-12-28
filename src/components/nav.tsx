@@ -3,7 +3,7 @@
 import { Bell, CircleHelp, Kanban, MessageSquare, Plus, Settings, Ticket, TriangleAlert, CircleCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { HOME, TICKETS, type Role } from "@/lib/constants";
 import type { Notice } from "@/lib/tickets";
@@ -102,15 +102,4 @@ export function Notifications({ notices, seen, cookie }: { notices: Notice[]; se
       </AnimatePresence>
     </div>
   );
-}
-
-const EVERY = 60_000;
-/** Fetches fresh data once a minute while the page is being looked at. Anything half typed stays where it is. */
-export function KeepFresh() {
-  const router = useRouter();
-  useEffect(() => {
-    const timer = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, EVERY);
-    return () => clearInterval(timer);
-  }, [router]);
-  return null;
 }

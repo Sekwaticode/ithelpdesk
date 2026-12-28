@@ -4,7 +4,7 @@
 export default function GlobalError({ retry }: { error: unknown; retry: () => void }) {
   return (
     <html lang="en">
-      <body style={{ colorScheme: "light dark", fontFamily: "system-ui, sans-serif", maxWidth: "26rem", margin: "20vh auto", padding: "0 1rem" }}>
+      <body style={{ colorScheme: "light", fontFamily: "system-ui, sans-serif", maxWidth: "26rem", margin: "20vh auto", padding: "0 1rem" }}>
         <title>TriageDesk</title>
         <h1>We couldn’t load TriageDesk</h1>
         <p>It’s a problem on our side. Please try again in a moment.</p>

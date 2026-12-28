@@ -4,7 +4,7 @@ TriageDesk is a help desk for a small IT company that looks after other small bu
 plain English and can follow what happens to it. AI suggests how urgent it is, a likely fix and a reply, and a technician
 checks every reply before it is sent.
 
-**Live demo:** coming soon. On the first page, choose **Enter as client** to report a problem, then **Enter as
+**Live demo:** [ithelpdeskapp.netlify.app](https://ithelpdeskapp.netlify.app). On the first page, choose **Enter as client** to report a problem, then **Enter as
 technician** in a private window to answer it. No account is needed, and all the companies and people are made up.
 
 ![The technician's dashboard: open tickets, reply times, and tickets by month, with invented data](docs/screenshots/dashboard.png)

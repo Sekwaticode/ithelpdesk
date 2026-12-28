@@ -12,7 +12,7 @@ export function setTheme(theme: Theme, button?: HTMLElement) {
   const apply = () => {
     if (theme === "system") delete root().dataset.theme;
     else root().dataset.theme = theme;
-    document.cookie = `theme=${theme}; path=/; max-age=${theme === "system" ? 0 : 31_536_000}; samesite=lax`;
+    document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;
   };
   if (!button || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
   const box = button.getBoundingClientRect();

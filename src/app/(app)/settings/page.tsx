@@ -24,7 +24,7 @@ export default async function SettingsPage() {
         <section className="pane span-6" aria-label="Appearance">
           <header className="card-head"><h2>Appearance</h2></header>
           <p className="hint mb-3">Applies straight away, in this browser.</p>
-          <ThemePicker initial={theme ?? "system"} />
+          <ThemePicker initial={theme} />
         </section>
         <section className="pane span-12" aria-label="Your team">
           <header className="card-head"><h2>Your team</h2></header>

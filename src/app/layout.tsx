@@ -12,8 +12,9 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  const theme = await savedTheme();
   return (
-    <html lang="en" className={urbanist.variable} data-theme={await savedTheme()}>
+    <html lang="en" className={urbanist.variable} data-theme={theme === "system" ? undefined : theme}>
       <body>
         <div className="mesh" aria-hidden="true"><i /><i /><i /></div>
         {children}

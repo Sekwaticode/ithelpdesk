@@ -8,8 +8,11 @@ export type Status = (typeof STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
 export type Category = (typeof CATEGORIES)[number];
 
-/** Where each role lands after signing in. */
-export const HOME: Record<Role, string> = { client: "/tickets", technician: "/queue" };
+/** Where everyone lands after signing in. */
+export const HOME = "/dashboard";
+
+/** Each role has its own list of tickets and its own ticket page. */
+export const TICKETS: Record<Role, string> = { client: "/tickets", technician: "/queue" };
 
 export const LABELS: Record<Role | Status | Priority | Category, string> = {
   client: "Client", technician: "Technician",

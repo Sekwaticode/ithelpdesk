@@ -15,6 +15,7 @@ export const detailsSchema = z.object({
   status: z.enum(STATUSES), priority: z.enum(PRIORITIES), category: z.enum(CATEGORIES),
 });
 export const approvalSchema = z.object({ reply: replySchema, priority: z.enum(PRIORITIES), category: z.enum(CATEGORIES) });
+export const statusSchema = z.enum(STATUSES);
 export const ticketIdSchema = z.uuid();
 export const referenceSchema = z.string().regex(/^TD-\d{1,12}$/);
 

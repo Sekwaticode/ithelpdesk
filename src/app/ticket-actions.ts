@@ -5,7 +5,7 @@ import { after } from "next/server";
 import type { Category, Priority, Role } from "@/lib/constants";
 import { requireRole } from "@/lib/session";
 import { userClient } from "@/lib/supabase/server";
-import { approvalSchema, detailsSchema, replySchema, reportSchema, ticketIdSchema, toTicket } from "@/lib/ticket-input";
+import { approvalSchema, detailsSchema, replySchema, reportSchema, statusSchema, ticketIdSchema, toTicket } from "@/lib/ticket-input";
 import { triageTicket } from "@/lib/triage/run";
 
 // Actions are public web addresses, whatever page shows their button, so each one checks the role and its input itself.
@@ -80,6 +80,21 @@ export async function updateDetailsAction(ticketId: string, _: ActionState, form
   }
   refresh();
   return { ok: "Changes saved." };
+}
+
+/** Moves a card on the workspace board. */
+export async function moveTicketAction(ticketId: string, to: string): Promise<ActionState> {
+  await requireRole("technician");
+  const id = ticketIdSchema.safeParse(ticketId);
+  const status = statusSchema.safeParse(to);
+  if (!id.success || !status.success) return { error: TRY_AGAIN };
+  const { data, error } = await (await userClient()).from("tickets").update({ status: status.data }).eq("id", id.data).select("id");
+  if (error || !data.length) {
+    console.error("Moving a ticket failed:", error?.message ?? "no such ticket");
+    return { error: TRY_AGAIN };
+  }
+  refresh();
+  return {};
 }
 
 /** The only way AI-written text reaches a client: a technician sends it, edited or not, under their own name. */

@@ -15,7 +15,8 @@
     "db:start": "supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta,realtime",
     "db:stop": "supabase stop",
     "db:push": "node --env-file-if-exists=.env.local scripts/push.ts",
-    "seed": "node --env-file-if-exists=.env.local scripts/seed.ts"
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.ts",
+    "seed:history": "node --env-file-if-exists=.env.local scripts/seed-history.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

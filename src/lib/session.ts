@@ -31,6 +31,5 @@ export async function requireProfile(): Promise<Profile> {
 }
 
 export async function redirectIfSignedIn() {
-  const profile = await currentProfile();
-  if (profile) redirect(HOME[profile.role]);
+  if (await currentProfile()) redirect(HOME);
 }

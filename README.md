@@ -7,11 +7,13 @@ checks every reply before it is sent.
 **Live demo:** coming soon. On the first page, choose **Enter as client** to report a problem, then **Enter as
 technician** in a private window to answer it. No account is needed, and all the companies and people are made up.
 
-![The technician's queue, most urgent first, with the AI's suggested priority on one new ticket](docs/screenshots/queue.png)
+![The technician's dashboard: open tickets, reply times, and tickets by month, with invented data](docs/screenshots/dashboard.png)
+
+![Messages: the conversations, the one being read, and the customer it is about](docs/screenshots/messages.png)
 
 ![A ticket with the client's message on the left and the AI's draft, waiting for approval, on the right](docs/screenshots/draft.png)
 
-<img src="docs/screenshots/client-phone.png" width="300" alt="A client's ticket on a phone, showing its progress and the reply">
+<img src="docs/screenshots/client-phone.png" width="300" alt="A client's dashboard on a phone">
 
 ## How it fits together
 
@@ -29,7 +31,19 @@ flowchart LR
 2. The draft is saved where only technicians can read it.
 3. A technician edits, approves or discards it. Approving sends the reply and records who approved it.
 
-The full plan is in [SPEC.md](SPEC.md). Phases 1 to 4 are built.
+The full plan is in [SPEC.md](SPEC.md). Phases 1 to 4 are built, and so is the overview from Phase 5.
+
+## Pages
+
+Everyone lands on the dashboard after signing in.
+
+| Page | Client | Technician |
+| --- | --- | --- |
+| Dashboard, Analytics, Messages | Their own company | Every company |
+| Tickets | Their company's tickets | The queue, most urgent first |
+| Customers, Workspace (a board to move tickets on) | No | Yes |
+| Report a problem | Yes | No |
+| Settings, Help centre, Notifications | Yes | Yes |
 
 ## Set it up
 
@@ -40,7 +54,9 @@ Needs Node.js 22.18 or newer and a Supabase project.
 3. In Supabase, open **Authentication > Sign In / Providers** and turn off **Allow new users to sign up**.
 4. `npm run db:push` creates the tables.
 5. `npm run seed` adds three invented companies, six people and 15 tickets. It only runs on an empty database.
-6. `npm run dev`, then open http://localhost:3000.
+6. Optional: `npm run seed:history` adds about 340 invented, already fixed tickets from the last two years. Without them the
+   charts are nearly empty.
+7. `npm run dev`, then open http://localhost:3000.
 
 Everyone in the sample data signs in with your `DEMO_PASSWORD`:
 
@@ -90,6 +106,8 @@ npm test
   ticket started the triage must not be able to read or write it, so it cannot be saved as them.
 - **AI retries are limited** to 20 an hour for each technician.
 - **Every page checks the role on the server.** Hiding a link is not protection.
+- **Charts follow the same rules as tickets.** Each figure is worked out from rows fetched as the signed-in person, so a
+  client's dashboard cannot count another company's tickets.
 - **Each person can open ten tickets an hour.** The database counts them, so calling the API directly does not get around it.
 - **Clients see technicians as "Support team".** They have no access to technicians' profiles.
 - **All text is shown as plain text.** HTML typed into a ticket is displayed, never run.
@@ -122,13 +140,15 @@ not, and switching off the ticket rules made those tests fail, as it should.
 
 - Everyone who tries the demo shares the same accounts, so visitors see each other's tickets and the ten-an-hour limit
   is shared too.
-- Pages do not update by themselves. Reload to see a new ticket or reply.
+- Pages refresh once a minute, not instantly.
+- Which notifications are read is remembered per browser, not per account.
+- Charts use one time zone for everyone, set by `TIME_ZONE` (UTC if it is not set).
+- "Answered within 4 hours" is a target chosen for the demo, not a real service agreement.
 - There are no email notifications or file attachments.
 - The AI has only been tested with sample answers so far, not with real ones from the Claude API.
 
 ## What would come next
 
-- Tickets created automatically from signed monitoring alerts, a queue that updates live, and an overview page. This is
-  Phase 5 of the plan.
+- Tickets created automatically from signed monitoring alerts, and a queue that updates live. This is the rest of Phase 5.
 - A connection to the service management platform an IT company already uses, so tickets are not kept in two places.
 - Email notifications when a ticket gets a reply.

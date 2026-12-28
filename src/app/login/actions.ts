@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { HOME, ROLES, oneOf, type Role } from "@/lib/constants";
+import { HOME, ROLES, oneOf } from "@/lib/constants";
 import { DEMO_EMAILS, demoPassword, signInSchema } from "@/lib/sign-in";
 import { userClient } from "@/lib/supabase/server";
 
@@ -17,13 +17,13 @@ async function signIn(email: string, password: string): Promise<FormState> {
     return { error: "We couldn’t sign you in just now. Please try again." };
   }
   const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", data.user.id).maybeSingle<{ role: Role }>();
+    .from("profiles").select("role").eq("id", data.user.id).maybeSingle();
   if (!profile) {
     await supabase.auth.signOut();
     return { error: "This account isn’t set up yet. Contact support." };
   }
   // Straight to the right page: going through "/" would show a blank screen on the way.
-  redirect(HOME[profile.role]);
+  redirect(HOME);
 }
 
 export async function signInAction(_: FormState, form: FormData): Promise<FormState> {

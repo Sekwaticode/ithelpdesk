@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import CorbelDashboard from "@/components/ui/corbel-sales-dashboard";
-import { requireUser } from "@/lib/session";
+import { requireRole } from "@/lib/session";
 import { savedTheme } from "@/lib/theme";
 
 export const metadata: Metadata = { title: "Style guide" };
 
 /** The Corbel dashboard with its own sample data: the visual reference for the app. */
 export default async function StyleGuidePage() {
-  await requireUser();
+  await requireRole("technician");
   return <CorbelDashboard palette="mono" theme={await savedTheme()} />;
 }

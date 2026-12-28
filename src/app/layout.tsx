@@ -7,7 +7,7 @@ import "./globals.css";
 const urbanist = Urbanist({ subsets: ["latin"], variable: "--font-urbanist" });
 
 export const metadata: Metadata = {
-  title: { default: "IT Help Desk", template: "%s · IT Help Desk" },
+  title: { default: "TriageDesk", template: "%s · TriageDesk" },
   description: "Report IT problems and track them until they are fixed.",
 };
 

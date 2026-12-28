@@ -202,11 +202,10 @@
   .priority-urgent { color: var(--down); font-weight: 700; }
   .status { --dot: var(--faint); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
   .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
-  .status-open { --dot: var(--down); font-weight: 600; }
+  .status-new { --dot: var(--down); font-weight: 600; }
   .status-in_progress { --dot: var(--ink); font-weight: 600; }
-  .status-waiting { --dot: var(--warn); }
+  .status-waiting_on_client { --dot: var(--warn); }
   .status-resolved { --dot: var(--up); }
-  .status-closed { color: var(--muted); }
   .badge { padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 0.8rem; font-weight: 700; }
   .due { font-size: 0.93rem; }
   .late { color: var(--down); font-weight: 700; }

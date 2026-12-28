@@ -1,63 +1,62 @@
-# IT Help Desk
+# TriageDesk
 
-Staff report IT problems; the IT team works through them in one queue.
+A help desk for a small IT support company that looks after other small businesses. Clients describe a problem in plain
+English, and a technician reviews and answers every ticket.
 
-- **Requesters** open tickets, reply, and see only their own tickets.
-- **Agents** see every ticket, assign work, change status and priority, and leave internal notes.
-- **Admins** also change roles and reset passwords.
+The full plan is in [SPEC.md](SPEC.md). **Phase 1 (foundation) is built:** accounts, roles, access rules and sample data.
+Reporting problems, replying and AI triage come in later phases.
 
-Each ticket has a deadline set by its priority: urgent 4 hours, high 24, medium 72, low 168 (in `src/lib/constants.ts`).
-These are clock hours, not business hours.
+## Set it up
 
-## Run it
+Needs Node.js 22.18 or newer and a Supabase project.
 
-Needs Node.js 22.18 or newer.
+1. `npm install`
+2. Copy `.env.example` to `.env.local` and fill it in. The comments say where each value comes from.
+3. In Supabase, open **Authentication > Sign In / Providers** and turn off **Allow new users to sign up**.
+4. `npm run db:push` creates the tables.
+5. `npm run seed` adds three invented companies, six people and 15 tickets. It only runs on an empty database.
+6. `npm run dev`, then open http://localhost:3000.
+
+Everyone in the sample data signs in with your `DEMO_PASSWORD`:
+
+| Person | Email | Role |
+| --- | --- | --- |
+| Maya, Tom | `maya@example.com`, `tom@example.com` | Client, Ostrel Dental |
+| Priya | `priya@example.com` | Client, Finch & Tallow Accounting |
+| Luca | `luca@example.com` | Client, Karrow Building |
+| Sam, Ines | `sam@example.com`, `ines@example.com` | Technician |
+
+## Tests
+
+The access tests run against a local copy of Supabase, never the hosted project. They need Docker.
 
 ```sh
-npm install
-npm run db:setup
-npm run dev
+npm run db:start
+npm test
 ```
 
-Before `db:setup`, set up the database as described next.
+`npm run typecheck` checks the types, and `npm run db:stop` stops the local Supabase.
 
-Open http://localhost:3000 and create an account. **The first account becomes the admin**, so create yours before sharing
-the address. Later accounts start as requesters; promote them on the Users page.
+## Security decisions
 
-To try it with demo data, run `npm run seed` on an empty database. It prints the demo sign-ins.
+- **The database enforces access, not the pages.** Anyone can call Supabase's API directly with the public key, so every
+  table has Row Level Security. A bug in a page cannot show one company another's tickets.
+- **Clients can only send a ticket's title and description.** The database refuses any other column and fills in the
+  company, author, status and priority itself.
+- **Roles live in the `profiles` table, which nobody can edit through the API.** Supabase lets people edit their own
+  account metadata, so a role stored there could be changed by its owner.
+- **AI drafts have their own table.** Row Level Security hides rows, not columns, so a draft stored on the ticket would be
+  readable by the client.
+- **The web app never uses the service role key,** which skips every rule. Only the seed script does.
+- **Every page checks the role on the server.** Hiding a link is not protection.
+- **There is no sign-up.** If one is created anyway, an account without a profile can see nothing.
 
-## Set up the database
+## Hosting
 
-Data is stored in Postgres, hosted on Supabase. Sign-in is the app's own; Supabase Auth is not used.
-
-1. In the Supabase project, open **Connect** and copy the **Transaction pooler** connection string (port 6543).
-2. Copy `.env.example` to `.env.local` and set `DATABASE_URL` to that string, with your database password filled in.
-3. Run `npm run db:setup` to create the tables. It is safe to run again.
-
-Connections are encrypted. To also verify the server's certificate, download it from Supabase's database settings and set
-`DATABASE_CA_CERT` to its contents.
+Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DEMO_MODE` and `DEMO_PASSWORD` in the host's settings.
+Leave out `SUPABASE_SERVICE_ROLE_KEY` and `DATABASE_URL`: the running app does not use them yet.
 
 ## Design
 
-The app follows the Corbel style in its black and white palette. Its tokens and classes are in `src/app/globals.css`.
-Sign in and open `/style-guide` to see the original Corbel dashboard, which shows sample sales data, not help desk data.
-
-Styling uses Tailwind CSS and the shadcn/ui layout: `npx shadcn@latest add <name>` puts components in
-`src/components/ui`, and they pick up the Corbel colours. The first build downloads the Urbanist font from Google.
-
-## Commands
-
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Development server |
-| `npm run build`, then `npm start` | Production server |
-| `npm run db:setup` | Create the database tables |
-| `npm test` | Tests, on an in-memory Postgres |
-| `npm run typecheck` | Type check |
-
-## Hosting on Netlify
-
-Set `DATABASE_URL` in the site's environment variables, and run `npm run db:setup` and create the admin account before the
-first deploy. Deploy previews that share this `DATABASE_URL` use the same live data.
-
-On another host, serve the app over HTTPS and have the proxy set `X-Forwarded-Proto`. Anyone who can reach the site can register as a requester. The app does not send email.
+The look follows the Corbel style in black and white. Tokens and classes are in `src/app/globals.css`. Technicians can open
+`/style-guide` to see the original, which shows sample sales data.

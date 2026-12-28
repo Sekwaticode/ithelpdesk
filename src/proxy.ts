@@ -1,12 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
+import { cookieOptions } from "@/lib/supabase/cookies";
 
 /** Keeps the session cookie fresh. It makes no access decisions: pages, actions and the database do that. */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const { url, anonKey } = publicEnv();
   const supabase = createServerClient(url, anonKey, {
+    cookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(updates, headers) {

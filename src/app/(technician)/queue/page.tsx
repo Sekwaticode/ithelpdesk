@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Options, PriorityTag, StatusBadge, Time } from "@/components/ticket-ui";
-import { PRIORITIES, STATUSES } from "@/lib/constants";
+import { LABELS, PRIORITIES, STATUSES } from "@/lib/constants";
 import { requireRole } from "@/lib/session";
 import { queueFilters } from "@/lib/ticket-input";
 import { QUEUE_LIMIT, companies, queueTickets } from "@/lib/tickets";
@@ -43,7 +43,10 @@ export default async function QueuePage({ searchParams }: PageProps<"/queue">) {
                 <Link href={`/queue/${ticket.reference}`}>{ticket.title}</Link>
                 <span className="hint">{ticket.reference} · {ticket.company.name}</span>
               </div>
-              <span>{ticket.source === "alert" && <span className="badge">Monitoring alert</span>}</span>
+              <span className="tags">
+                {ticket.source === "alert" && <span className="badge">Monitoring alert</span>}
+                {ticket.suggested && <span className={`suggested priority-${ticket.suggested}`}>AI suggests {LABELS[ticket.suggested].toLowerCase()}</span>}
+              </span>
               <PriorityTag priority={ticket.priority} />
               <StatusBadge status={ticket.status} />
               <Time at={ticket.created_at} />

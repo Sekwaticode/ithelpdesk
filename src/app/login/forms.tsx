@@ -19,9 +19,12 @@ export function DemoForm() {
   const [state, action, pending] = useActionState(demoSignInAction, {});
   return (
     <form action={action} className="stack">
-      <p className="hint">Just looking? Try it with made-up data.</p>
-      <button className="button secondary" name="role" value="client" disabled={pending}>Enter as client</button>
-      <button className="button secondary" name="role" value="technician" disabled={pending}>Enter as technician</button>
+      <h2>Try the demo</h2>
+      <button className="button" name="role" value="client" disabled={pending} aria-describedby="as-client">Enter as client</button>
+      <p id="as-client" className="hint">You’re Maya at a dental office. Report a problem and read the replies.</p>
+      <button className="button" name="role" value="technician" disabled={pending} aria-describedby="as-technician">Enter as technician</button>
+      <p id="as-technician" className="hint">You’re Sam at the IT company. Work through the queue and approve drafts.</p>
+      <p className="caution">The companies and people are made up. Other visitors can see what you type here, so please don’t enter real details.</p>
       <p className="message error" role="status">{state.error}</p>
     </form>
   );

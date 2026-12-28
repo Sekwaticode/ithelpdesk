@@ -12,8 +12,10 @@ export type ClientTicket = { id: string; reference: string; title: string; statu
 export type QueueTicket = {
   id: string; reference: string; title: string; status: Status; priority: Priority; source: "client" | "alert";
   created_at: string; company: { name: string };
+  /** The AI's priority, while its draft waits for a decision and differs from the ticket's own. */
+  suggested: Priority | null;
 };
-export type Ticket = QueueTicket & {
+export type Ticket = Omit<QueueTicket, "suggested"> & {
   description: string; category: Category; created_by: string | null; author: { full_name: string } | null;
   updated_at: string; resolved_at: string | null;
 };
@@ -47,15 +49,21 @@ export async function clientTickets() {
 /** Most pressing first, then oldest. */
 export async function queueTickets({ status, priority, company }: QueueFilters) {
   let query = (await userClient())
-    .from("tickets").select("id, reference, title, status, priority, source, created_at, company:companies(name)", { count: "exact" });
+    .from("tickets").select(`id, reference, title, status, priority, source, created_at, company:companies(name),
+      triage:ticket_triage(priority), decisions:ticket_events(event_type)`, { count: "exact" })
+    .in("decisions.event_type", ["draft_approved", "draft_discarded"]);
   if (status === "open") query = query.neq("status", "resolved");
   else if (status !== "all") query = query.eq("status", status);
   if (priority) query = query.eq("priority", priority);
   if (company) query = query.eq("company_id", company);
   const result = await query
     .order("priority", { ascending: false }).order("created_at").limit(QUEUE_LIMIT)
-    .overrideTypes<QueueTicket[], { merge: false }>();
-  return { tickets: loaded(result, "the queue"), total: result.count ?? 0 };
+    .overrideTypes<(Omit<QueueTicket, "suggested"> & { triage: { priority: Priority }[]; decisions: unknown[] })[], { merge: false }>();
+  const tickets = loaded(result, "the queue").map(({ triage, decisions, ...ticket }): QueueTicket => {
+    const suggested = decisions.length ? undefined : triage[0]?.priority;
+    return { ...ticket, suggested: suggested && suggested !== ticket.priority ? suggested : null };
+  });
+  return { tickets, total: result.count ?? 0 };
 }
 
 export async function companies() {

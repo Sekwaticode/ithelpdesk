@@ -2,12 +2,16 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env";
+import { cookieOptions } from "./cookies";
 
 /** A client that acts as the signed-in user, so Row Level Security applies to everything it does. */
 export async function userClient() {
   const jar = await cookies();
   const { url, anonKey } = publicEnv();
   return createServerClient(url, anonKey, {
+    cookieOptions,
+    // Without a limit, a page waits on an unreachable database for a long time instead of showing the error screen.
+    db: { timeout: 8000 },
     cookies: {
       getAll: () => jar.getAll(),
       setAll(updates) {

@@ -1,11 +1,35 @@
 # TriageDesk
 
-A help desk for a small IT support company that looks after other small businesses. Clients describe a problem in plain
-English, and a technician reviews and answers every ticket.
+TriageDesk is a help desk for a small IT company that looks after other small businesses: their staff describe a problem in
+plain English and can follow what happens to it. AI suggests how urgent it is, a likely fix and a reply, and a technician
+checks every reply before it is sent.
 
-The full plan is in [SPEC.md](SPEC.md). **Phases 1 to 3 are built:** clients report problems and
-follow them, and technicians work through a queue. AI drafts a triage and a reply for each ticket, and nothing it writes
-reaches a client until a technician approves it.
+**Live demo:** coming soon. On the first page, choose **Enter as client** to report a problem, then **Enter as
+technician** in a private window to answer it. No account is needed, and all the companies and people are made up.
+
+![The technician's queue, most urgent first, with the AI's suggested priority on one new ticket](docs/screenshots/queue.png)
+
+![A ticket with the client's message on the left and the AI's draft, waiting for approval, on the right](docs/screenshots/draft.png)
+
+<img src="docs/screenshots/client-phone.png" width="300" alt="A client's ticket on a phone, showing its progress and the reply">
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  C[Client] --> W[Next.js web app]
+  T[Technician] --> W
+  W -->|"as the signed-in person"| D[("Supabase: sign-in, tickets, access rules")]
+  W -->|"ticket text only"| A[Claude API]
+  A -->|"draft"| W
+  W -->|"draft, hidden from clients"| D
+```
+
+1. A client sends a problem. It is saved straight away, and the AI runs afterwards, so an AI failure never loses a ticket.
+2. The draft is saved where only technicians can read it.
+3. A technician edits, approves or discards it. Approving sends the reply and records who approved it.
+
+The full plan is in [SPEC.md](SPEC.md). Phases 1 to 4 are built.
 
 ## Set it up
 
@@ -33,6 +57,8 @@ Everyone in the sample data signs in with your `DEMO_PASSWORD`:
 costs money per ticket. The AI is sent a ticket's title, description and source, and no names, emails or company. It gets
 30 seconds and one retry if its answer is unusable. If it still fails, the ticket is unaffected and a technician can retry
 or reply by hand.
+
+The queue shows the AI's priority as a suggestion and is sorted by the priority a technician has confirmed.
 
 ## Tests
 
@@ -67,14 +93,42 @@ npm test
 - **Each person can open ten tickets an hour.** The database counts them, so calling the API directly does not get around it.
 - **Clients see technicians as "Support team".** They have no access to technicians' profiles.
 - **All text is shown as plain text.** HTML typed into a ticket is displayed, never run.
+- **Page scripts cannot read the sign-in cookie,** and the live site only sends it over HTTPS.
+- **Other sites cannot show this one in a frame,** where they could trick a technician into approving a reply.
+- **Demo accounts cannot change their email or password.** Supabase normally allows it, and one visitor could lock out
+  everyone else. The database refuses it for `example.com` addresses.
 - **There is no sign-up.** If one is created anyway, an account without a profile can see nothing.
 
 ## Hosting
 
 Set everything in `.env.example` except `DATABASE_URL`, which only `npm run db:push` uses. Mark `SUPABASE_SERVICE_ROLE_KEY`,
-`ANTHROPIC_API_KEY` and `DEMO_PASSWORD` as secret if the host offers it.
+`ANTHROPIC_API_KEY` and `DEMO_PASSWORD` as secret if the host offers it. Netlify needs no other settings: it recognises Next.js
+and reads the Node.js version from `.nvmrc`.
 
 ## Design
 
 The look follows the Corbel style in black and white. Tokens and classes are in `src/app/globals.css`. Technicians can open
 `/style-guide` to see the original, which shows sample sales data.
+
+## How AI coding tools were used
+
+Claude Code, Anthropic's coding assistant, wrote the code, the tests and this README. It worked from SPEC.md one phase at a
+time, and stopped after each phase for the project owner to check it and decide what came next.
+
+The access rules were not taken on trust. Tests sign in as different people and try to read and change things they should
+not, and switching off the ticket rules made those tests fail, as it should.
+
+## Known limitations
+
+- Everyone who tries the demo shares the same accounts, so visitors see each other's tickets and the ten-an-hour limit
+  is shared too.
+- Pages do not update by themselves. Reload to see a new ticket or reply.
+- There are no email notifications or file attachments.
+- The AI has only been tested with sample answers so far, not with real ones from the Claude API.
+
+## What would come next
+
+- Tickets created automatically from signed monitoring alerts, a queue that updates live, and an overview page. This is
+  Phase 5 of the plan.
+- A connection to the service management platform an IT company already uses, so tickets are not kept in two places.
+- Email notifications when a ticket gets a reply.

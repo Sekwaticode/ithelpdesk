@@ -3,8 +3,9 @@
 A help desk for a small IT support company that looks after other small businesses. Clients describe a problem in plain
 English, and a technician reviews and answers every ticket.
 
-The full plan is in [SPEC.md](SPEC.md). **Phases 1 and 2 are built:** clients report problems and
-follow them, and technicians work through a queue, reply by hand and change statuses. AI triage comes next.
+The full plan is in [SPEC.md](SPEC.md). **Phases 1 to 3 are built:** clients report problems and
+follow them, and technicians work through a queue. AI drafts a triage and a reply for each ticket, and nothing it writes
+reaches a client until a technician approves it.
 
 ## Set it up
 
@@ -25,6 +26,13 @@ Everyone in the sample data signs in with your `DEMO_PASSWORD`:
 | Priya | `priya@example.com` | Client, Finch & Tallow Accounting |
 | Luca | `luca@example.com` | Client, Karrow Building |
 | Sam, Ines | `sam@example.com`, `ines@example.com` | Technician |
+
+## AI triage
+
+`AI_MODE=sample` returns saved answers and needs no API key. For real ones, set `AI_MODE=live` and `ANTHROPIC_API_KEY`, which
+costs money per ticket. The AI is sent a ticket's title, description and source, and no names, emails or company. It gets
+30 seconds and one retry if its answer is unusable. If it still fails, the ticket is unaffected and a technician can retry
+or reply by hand.
 
 ## Tests
 
@@ -47,7 +55,14 @@ npm test
   account metadata, so a role stored there could be changed by its owner.
 - **AI drafts have their own table.** Row Level Security hides rows, not columns, so a draft stored on the ticket would be
   readable by the client.
-- **The web app never uses the service role key,** which skips every rule. Only the seed script does.
+- **A technician must approve every AI draft.** Approving sends the reply under the technician's name, applies the priority
+  and category they chose, and writes the audit log, all in one database step. Doing it twice sends one reply.
+- **Ticket text cannot take over the AI.** The AI has no tools and can only fill in a fixed form, which is checked before it
+  is saved. The worst a malicious ticket can do is produce a bad draft for a technician to discard.
+- **Nobody can write to the audit log through the API,** technicians included. The database fills it in.
+- **The service role key, which skips every rule, has one job in the web app:** saving the AI's triage. The client whose
+  ticket started the triage must not be able to read or write it, so it cannot be saved as them.
+- **AI retries are limited** to 20 an hour for each technician.
 - **Every page checks the role on the server.** Hiding a link is not protection.
 - **Each person can open ten tickets an hour.** The database counts them, so calling the API directly does not get around it.
 - **Clients see technicians as "Support team".** They have no access to technicians' profiles.
@@ -56,8 +71,8 @@ npm test
 
 ## Hosting
 
-Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DEMO_MODE` and `DEMO_PASSWORD` in the host's settings.
-Leave out `SUPABASE_SERVICE_ROLE_KEY` and `DATABASE_URL`: the running app does not use them yet.
+Set everything in `.env.example` except `DATABASE_URL`, which only `npm run db:push` uses. Mark `SUPABASE_SERVICE_ROLE_KEY`,
+`ANTHROPIC_API_KEY` and `DEMO_PASSWORD` as secret if the host offers it.
 
 ## Design
 

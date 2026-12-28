@@ -1,6 +1,7 @@
 // Fills an empty database with three invented companies, their people and about 15 tickets.
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { sampleTriage } from "../src/lib/triage/sample.ts";
 
 const env = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url(),
@@ -75,6 +76,8 @@ for (const [who, age, category, priority, status, title, description, replies = 
     title, description, category, priority, status,
     created_at: time(age), updated_at: time(last), resolved_at: status === "resolved" ? time(last) : null,
   }]);
+  // New tickets arrive with a sample draft waiting for a technician.
+  if (status === "new") await insert("ticket_triage", [{ ticket_id: ticket.id, ...sampleTriage({ title, description }), mode: "sample", created_at: time(age) }]);
   if (replies.length) {
     await insert("messages", replies.map(([author, body], index) => (
       { ticket_id: ticket.id, author_id: id[author], body, created_at: time(replyAge(index)) }

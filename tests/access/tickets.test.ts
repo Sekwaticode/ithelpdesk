@@ -35,7 +35,7 @@ test("a technician changes the status, and the resolved time follows it", async 
   expect((await tech.db.from("tickets").update({ status: "nonsense" }).eq("id", id)).error).not.toBeNull();
 });
 
-test("technicians can change nothing but the status", async () => {
+test("technicians cannot rewrite what a client wrote", async () => {
   const { id } = await open();
   for (const change of [{ title: "x" }, { description: "x" }, { created_by: tech.id }, { reference: "TD-1" }]) {
     expect((await tech.db.from("tickets").update(change).eq("id", id)).error?.code, JSON.stringify(change)).toBe("42501");

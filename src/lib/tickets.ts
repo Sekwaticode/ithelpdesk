@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Category, Priority, Status } from "./constants";
 import { userClient } from "./supabase/server";
 import { referenceSchema, type QueueFilters } from "./ticket-input";
+import type { Triage } from "./triage/schema";
 
 // Nothing here filters by the viewer's company, on purpose: every query runs as the signed-in person, and the database
 // returns only the rows they may see.
@@ -20,6 +21,12 @@ export type Message = {
   id: string; body: string; created_at: string; author_id: string;
   /** Null when the viewer may not see the author's profile. */
   author: { full_name: string; role: "client" | "technician" } | null;
+};
+
+export type SavedTriage = Triage & { mode: "live" | "sample"; created_at: string };
+export type TicketEvent = {
+  id: string; event_type: string; details: { from?: string; to?: string; edited?: boolean }; created_at: string;
+  actor: { full_name: string } | null;
 };
 
 export const QUEUE_LIMIT = 200;
@@ -74,4 +81,22 @@ export async function ticketMessages(ticketId: string) {
     .from("messages").select("id, body, created_at, author_id, author:profiles(full_name, role)")
     .eq("ticket_id", ticketId).order("created_at").order("id")
     .overrideTypes<Message[], { merge: false }>(), "messages");
+}
+
+/** Technicians only: for anyone else the database returns nothing. */
+export async function ticketTriage(ticketId: string): Promise<SavedTriage | null> {
+  const { data, error } = await (await userClient())
+    .from("ticket_triage")
+    .select("category, priority, summary, suggested_fix, draft_reply, confidence, needs_human_reason, mode, created_at")
+    .eq("ticket_id", ticketId).maybeSingle().overrideTypes<SavedTriage, { merge: false }>();
+  if (error) throw new Error(`Could not load the triage: ${error.message}`);
+  return data;
+}
+
+/** The audit log, newest first. Technicians only, like the triage. */
+export async function ticketEvents(ticketId: string) {
+  return loaded(await (await userClient())
+    .from("ticket_events").select("id, event_type, details, created_at, actor:profiles(full_name)")
+    .eq("ticket_id", ticketId).order("created_at", { ascending: false }).order("id")
+    .overrideTypes<TicketEvent[], { merge: false }>(), "the history");
 }

@@ -215,7 +215,14 @@
   .pager { display: flex; gap: 1rem; justify-content: center; margin-top: 1.25rem; }
 
   .ticket { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
-  .ticket > section { display: grid; gap: 1rem; }
+  .ticket.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); }
+  .ticket > section, .side, .triage { display: grid; gap: 1rem; }
+  .triage h2, .details h2 { font-size: 1.12rem; font-weight: 700; }
+  .triage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .triage ol { display: grid; gap: 0.35rem; padding-left: 1.2rem; list-style: decimal; }
+  .caution { padding: 0.7rem 0.9rem; border-radius: 14px; background: var(--warn-soft); }
+  .choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .history { display: grid; gap: 0.6rem; margin-top: 0.75rem; }
   .post { padding: 1.1rem 1.25rem; }
   .post header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
   .post p { margin-top: 0.7rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -253,8 +260,7 @@
     .queue li, .queue.mine li { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; }
     .queue .what { flex-basis: 100%; }
     .queue li > span:empty { display: none; }
-    .ticket { grid-template-columns: minmax(0, 1fr); }
-    .details { order: -1; }
+    .ticket, .ticket.wide { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 640px) {
     .account .what, .share-ring { display: none; }

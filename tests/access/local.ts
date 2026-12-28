@@ -13,7 +13,7 @@ function localStack() {
   if (!["127.0.0.1", "localhost"].includes(new URL(status.API_URL).hostname)) throw new Error("Refusing to test a remote database.");
   return status;
 }
-const stack = localStack();
+export const stack = localStack();
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
 export const admin = createClient(stack.API_URL, stack.SERVICE_ROLE_KEY, options);

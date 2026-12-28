@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PRIORITIES, STATUSES, oneOf, type Priority, type Status } from "./constants";
+import { CATEGORIES, PRIORITIES, STATUSES, oneOf, type Priority, type Status } from "./constants";
 
 /** Trimmed text. Browsers send CRLF line breaks, and Postgres cannot store NUL characters. */
 const text = (max: number, empty: string) =>
@@ -11,7 +11,10 @@ export const reportSchema = z.object({
   affects: text(1000, "Please tell us who or what it affects."),
 });
 export const replySchema = text(5000, "Please write a message first.");
-export const statusSchema = z.enum(STATUSES);
+export const detailsSchema = z.object({
+  status: z.enum(STATUSES), priority: z.enum(PRIORITIES), category: z.enum(CATEGORIES),
+});
+export const approvalSchema = z.object({ reply: replySchema, priority: z.enum(PRIORITIES), category: z.enum(CATEGORIES) });
 export const ticketIdSchema = z.uuid();
 export const referenceSchema = z.string().regex(/^TD-\d{1,12}$/);
 

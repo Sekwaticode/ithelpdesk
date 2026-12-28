@@ -1,182 +1,102 @@
-import {
-  CATEGORIES, LABELS, PRIORITIES, SLA_HOURS, STATUSES, oneOf,
-  type Category, type Priority, type Status, type View,
-} from "./constants.ts";
-import { type Db, transaction } from "./db.ts";
-import { AppError, text } from "./errors.ts";
-import type { User } from "./users.ts";
+import "server-only";
+import { cache } from "react";
+import type { Category, Priority, Status } from "./constants";
+import { userClient } from "./supabase/server";
+import { referenceSchema, type QueueFilters } from "./ticket-input";
+import type { Triage } from "./triage/schema";
 
-export type Ticket = {
-  id: number; title: string; description: string;
-  category: Category; priority: Priority; status: Status;
-  requester_id: number; assignee_id: number | null;
-  requester_name: string; assignee_name: string | null;
-  created_at: string; updated_at: string; due_at: string;
+// Nothing here filters by the viewer's company, on purpose: every query runs as the signed-in person, and the database
+// returns only the rows they may see.
+
+export type ClientTicket = { id: string; reference: string; title: string; status: Status; updated_at: string };
+export type QueueTicket = {
+  id: string; reference: string; title: string; status: Status; priority: Priority; source: "client" | "alert";
+  created_at: string; company: { name: string };
 };
-export type Entry = {
-  id: number; kind: "reply" | "note" | "event"; body: string;
-  author_id: number; author_name: string; created_at: string;
+export type Ticket = QueueTicket & {
+  description: string; category: Category; created_by: string | null; author: { full_name: string } | null;
+  updated_at: string; resolved_at: string | null;
 };
-export type Filters = { view: View; q?: string; priority?: Priority; category?: Category; page?: number };
+export type Message = {
+  id: string; body: string; created_at: string; author_id: string;
+  /** Null when the viewer may not see the author's profile. */
+  author: { full_name: string; role: "client" | "technician" } | null;
+};
 
-export const PAGE_SIZE = 25;
-const ACTIVE = "t.status NOT IN ('resolved','closed')";
-const SELECT = `SELECT t.*, r.name AS requester_name, a.name AS assignee_name
-  FROM tickets t JOIN users r ON r.id = t.requester_id LEFT JOIN users a ON a.id = t.assignee_id`;
+export type SavedTriage = Triage & { mode: "live" | "sample"; created_at: string };
+export type TicketEvent = {
+  id: string; event_type: string; details: { from?: string; to?: string; edited?: boolean }; created_at: string;
+  actor: { full_name: string } | null;
+};
 
-export const isStaff = (viewer: User) => viewer.role !== "requester";
-export const isActive = (ticket: Pick<Ticket, "status">) => ticket.status !== "resolved" && ticket.status !== "closed";
-export const isOverdue = (ticket: Pick<Ticket, "status" | "due_at">) =>
-  isActive(ticket) && ticket.due_at < new Date().toISOString();
+export const QUEUE_LIMIT = 200;
 
-const dueAt = (createdAt: string, priority: Priority) =>
-  new Date(Date.parse(createdAt) + SLA_HOURS[priority] * 3_600_000).toISOString();
-
-function choice<T extends string>(options: readonly T[], value: unknown, label: string): T {
-  const result = oneOf(options, value);
-  if (!result) throw new AppError(`Choose a valid ${label}.`);
-  return result;
+function loaded<T>({ data, error }: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {
+  if (error || data === null) throw new Error(`Could not load ${what}: ${error?.message ?? "no data"}`);
+  return data as NonNullable<T>;
 }
 
-function addEntry(db: Db, ticketId: number, authorId: number, kind: Entry["kind"], body: string, now: string) {
-  db.prepare("INSERT INTO entries (ticket_id, author_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(ticketId, authorId, kind, body, now);
+/** Open tickets first, then the most recently fixed. */
+export async function clientTickets() {
+  return loaded(await (await userClient())
+    .from("tickets").select("id, reference, title, status, updated_at")
+    .order("resolved_at", { ascending: false, nullsFirst: true }).order("updated_at", { ascending: false })
+    .overrideTypes<ClientTicket[], { merge: false }>(), "tickets");
 }
 
-export function createTicket(
-  db: Db, viewer: User,
-  input: { title: unknown; description: unknown; category: unknown; priority: unknown },
-  now = new Date().toISOString(),
-): number {
-  const title = text(input.title, "Title", 140);
-  const description = text(input.description, "Description", 10_000);
-  const category = choice(CATEGORIES, input.category, "category");
-  const priority = choice(PRIORITIES, input.priority, "priority");
-  const { lastInsertRowid } = db
-    .prepare(`INSERT INTO tickets (title, description, category, priority, requester_id, created_at, updated_at, due_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(title, description, category, priority, viewer.id, now, now, dueAt(now, priority));
-  return Number(lastInsertRowid);
+/** Most pressing first, then oldest. */
+export async function queueTickets({ status, priority, company }: QueueFilters) {
+  let query = (await userClient())
+    .from("tickets").select("id, reference, title, status, priority, source, created_at, company:companies(name)", { count: "exact" });
+  if (status === "open") query = query.neq("status", "resolved");
+  else if (status !== "all") query = query.eq("status", status);
+  if (priority) query = query.eq("priority", priority);
+  if (company) query = query.eq("company_id", company);
+  const result = await query
+    .order("priority", { ascending: false }).order("created_at").limit(QUEUE_LIMIT)
+    .overrideTypes<QueueTicket[], { merge: false }>();
+  return { tickets: loaded(result, "the queue"), total: result.count ?? 0 };
 }
 
-/** Returns undefined both for missing tickets and for ones the viewer may not see. */
-export function getTicket(db: Db, viewer: User, id: number): Ticket | undefined {
-  if (!Number.isSafeInteger(id)) return undefined;
-  const ticket = db.prepare(`${SELECT} WHERE t.id = ?`).get(id) as Ticket | undefined;
-  return ticket && (isStaff(viewer) || ticket.requester_id === viewer.id) ? ticket : undefined;
+export async function companies() {
+  return loaded(await (await userClient())
+    .from("companies").select("id, name").order("name")
+    .overrideTypes<{ id: string; name: string }[], { merge: false }>(), "companies");
 }
 
-function requireTicket(db: Db, viewer: User, id: number): Ticket {
-  const ticket = getTicket(db, viewer, id);
-  if (!ticket) throw new AppError("Ticket not found.");
-  return ticket;
+/** Null both for tickets that do not exist and for ones the viewer may not see. */
+export const ticketByReference = cache(async (reference: string): Promise<Ticket | null> => {
+  if (!referenceSchema.safeParse(reference).success) return null;
+  const { data, error } = await (await userClient())
+    .from("tickets")
+    .select(`id, reference, title, description, category, priority, status, source, created_by, created_at, updated_at,
+      resolved_at, company:companies(name), author:profiles!created_by(full_name)`)
+    .eq("reference", reference).maybeSingle().overrideTypes<Ticket, { merge: false }>();
+  if (error) throw new Error(`Could not load the ticket: ${error.message}`);
+  return data;
+});
+
+export async function ticketMessages(ticketId: string) {
+  return loaded(await (await userClient())
+    .from("messages").select("id, body, created_at, author_id, author:profiles(full_name, role)")
+    .eq("ticket_id", ticketId).order("created_at").order("id")
+    .overrideTypes<Message[], { merge: false }>(), "messages");
 }
 
-export function getEntries(db: Db, viewer: User, ticketId: number): Entry[] {
-  requireTicket(db, viewer, ticketId);
-  return db
-    .prepare(`SELECT e.id, e.kind, e.body, e.author_id, u.name AS author_name, e.created_at
-              FROM entries e JOIN users u ON u.id = e.author_id
-              WHERE e.ticket_id = ? ${isStaff(viewer) ? "" : "AND e.kind <> 'note'"} ORDER BY e.id`)
-    .all(ticketId) as Entry[];
+/** Technicians only: for anyone else the database returns nothing. */
+export async function ticketTriage(ticketId: string): Promise<SavedTriage | null> {
+  const { data, error } = await (await userClient())
+    .from("ticket_triage")
+    .select("category, priority, summary, suggested_fix, draft_reply, confidence, needs_human_reason, mode, created_at")
+    .eq("ticket_id", ticketId).maybeSingle().overrideTypes<SavedTriage, { merge: false }>();
+  if (error) throw new Error(`Could not load the triage: ${error.message}`);
+  return data;
 }
 
-export function listTickets(db: Db, viewer: User, filters: Filters) {
-  const where: string[] = [];
-  const params: (string | number)[] = [];
-  const add = (sql: string, ...values: (string | number)[]) => {
-    where.push(sql);
-    params.push(...values);
-  };
-  if (!isStaff(viewer)) add("t.requester_id = ?", viewer.id);
-  if (filters.view !== "all") add(ACTIVE);
-  if (filters.view === "mine") add("t.assignee_id = ?", viewer.id);
-  if (filters.view === "unassigned") add("t.assignee_id IS NULL");
-  if (filters.view === "overdue") add("t.due_at < ?", new Date().toISOString());
-  if (filters.priority) add("t.priority = ?", filters.priority);
-  if (filters.category) add("t.category = ?", filters.category);
-  const q = filters.q?.trim().slice(0, 200);
-  if (q) {
-    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-    add(
-      `(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR r.name LIKE ? ESCAPE '\\' OR CAST(t.id AS TEXT) = ?)`,
-      like, like, like, q.replace(/^#/, ""),
-    );
-  }
-  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const { total } = db
-    .prepare(`SELECT COUNT(*) AS total FROM tickets t JOIN users r ON r.id = t.requester_id ${clause}`)
-    .get(...params) as { total: number };
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(Math.max(1, Math.trunc(filters.page || 1)), pages);
-  const order = filters.view === "all" ? "t.updated_at DESC, t.id DESC" : "t.due_at, t.id";
-  const tickets = db
-    .prepare(`${SELECT} ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE) as Ticket[];
-  return { tickets, total, page, pages };
-}
-
-export function countViews(db: Db, viewer: User): Record<View, number> {
-  const scope = isStaff(viewer) ? "" : "WHERE t.requester_id = ?";
-  return db
-    .prepare(`SELECT COUNT(*) AS "all",
-        COUNT(*) FILTER (WHERE ${ACTIVE}) AS active,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id = ?) AS mine,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.assignee_id IS NULL) AS unassigned,
-        COUNT(*) FILTER (WHERE ${ACTIVE} AND t.due_at < ?) AS overdue
-      FROM tickets t ${scope}`)
-    .get(viewer.id, new Date().toISOString(), ...(scope ? [viewer.id] : [])) as Record<View, number>;
-}
-
-export function updateTicket(
-  db: Db, viewer: User, id: number,
-  input: { status: unknown; priority: unknown; category: unknown; assigneeId: number | null },
-) {
-  if (!isStaff(viewer)) throw new AppError("Only support staff can update tickets.");
-  const status = choice(STATUSES, input.status, "status");
-  const priority = choice(PRIORITIES, input.priority, "priority");
-  const category = choice(CATEGORIES, input.category, "category");
-
-  transaction(db, () => {
-    const ticket = requireTicket(db, viewer, id);
-    const changes: string[] = [];
-    if (status !== ticket.status) changes.push(`changed status from ${LABELS[ticket.status]} to ${LABELS[status]}`);
-    if (priority !== ticket.priority) changes.push(`changed priority from ${LABELS[ticket.priority]} to ${LABELS[priority]}`);
-    if (category !== ticket.category) changes.push(`changed category from ${LABELS[ticket.category]} to ${LABELS[category]}`);
-    if (input.assigneeId !== ticket.assignee_id) {
-      if (input.assigneeId === null) {
-        changes.push("removed the assignee");
-      } else {
-        const assignee = db.prepare("SELECT name FROM users WHERE id = ? AND role <> 'requester'").get(input.assigneeId) as
-          | { name: string }
-          | undefined;
-        if (!assignee) throw new AppError("Choose a valid assignee.");
-        changes.push(`assigned this to ${assignee.name}`);
-      }
-    }
-    if (!changes.length) return;
-    const now = new Date().toISOString();
-    db.prepare(`UPDATE tickets SET status = ?, priority = ?, category = ?, assignee_id = ?, due_at = ?, updated_at = ?
-                WHERE id = ?`)
-      .run(status, priority, category, input.assigneeId, dueAt(ticket.created_at, priority), now, id);
-    for (const change of changes) addEntry(db, id, viewer.id, "event", change, now);
-  });
-}
-
-export function addComment(db: Db, viewer: User, id: number, input: { body: unknown; internal: boolean }) {
-  const body = text(input.body, "Message", 10_000);
-  if (input.internal && !isStaff(viewer)) throw new AppError("Only support staff can add internal notes.");
-  transaction(db, () => {
-    const ticket = requireTicket(db, viewer, id);
-    if (ticket.status === "closed" && !input.internal) {
-      throw new AppError("This ticket is closed. Open a new ticket if you still need help.");
-    }
-    const now = new Date().toISOString();
-    addEntry(db, id, viewer.id, input.internal ? "note" : "reply", body, now);
-    // A requester's reply puts a waiting or resolved ticket back in the queue.
-    const reopen =
-      !input.internal && viewer.id === ticket.requester_id && (ticket.status === "waiting" || ticket.status === "resolved");
-    db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(reopen ? "open" : ticket.status, now, id);
-    if (reopen) addEntry(db, id, viewer.id, "event", "reopened this by replying", now);
-  });
+/** The audit log, newest first. Technicians only, like the triage. */
+export async function ticketEvents(ticketId: string) {
+  return loaded(await (await userClient())
+    .from("ticket_events").select("id, event_type, details, created_at, actor:profiles(full_name)")
+    .eq("ticket_id", ticketId).order("created_at", { ascending: false }).order("id")
+    .overrideTypes<TicketEvent[], { merge: false }>(), "the history");
 }

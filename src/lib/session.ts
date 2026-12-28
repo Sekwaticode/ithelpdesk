@@ -1,30 +1,36 @@
 import "server-only";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { getDb } from "./db.ts";
-import { createSession, deleteSession, sessionUser } from "./users.ts";
+import { HOME, type Role } from "./constants";
+import { userClient } from "./supabase/server";
 
-const COOKIE = "helpdesk_session";
+export type Profile = { id: string; full_name: string; role: Role; company: { name: string } | null };
 
-export const currentUser = cache(async () => {
-  const token = (await cookies()).get(COOKIE)?.value;
-  return token ? sessionUser(getDb(), token) : undefined;
+/** The signed-in person, or null. Auth checks the token; the role comes from our own table, never from the token. */
+export const currentProfile = cache(async (): Promise<Profile | null> => {
+  const supabase = await userClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("profiles").select("id, full_name, role, company:companies(name)").eq("id", user.id)
+    .maybeSingle().overrideTypes<Profile, { merge: false }>();
+  if (error) throw new Error(`Could not load the profile: ${error.message}`);
+  return data;
 });
 
-export async function requireUser() {
-  return (await currentUser()) ?? redirect("/login");
+/** Call at the top of every page and action that needs a role. A layout check alone would not cover either. */
+export async function requireRole(role: Role): Promise<Profile> {
+  const profile = await currentProfile();
+  if (!profile) redirect("/login");
+  if (profile.role !== role) notFound();
+  return profile;
 }
 
-export async function signIn(userId: number) {
-  const { token, expires } = createSession(getDb(), userId);
-  const https = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim() === "https";
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: https, path: "/", expires });
+export async function requireProfile(): Promise<Profile> {
+  return (await currentProfile()) ?? redirect("/login");
 }
 
-export async function signOut() {
-  const jar = await cookies();
-  const token = jar.get(COOKIE)?.value;
-  if (token) deleteSession(getDb(), token);
-  jar.delete(COOKIE);
+export async function redirectIfSignedIn() {
+  const profile = await currentProfile();
+  if (profile) redirect(HOME[profile.role]);
 }

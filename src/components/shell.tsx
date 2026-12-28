@@ -13,7 +13,6 @@ export function Shell({ profile, children }: { profile: Profile; children: React
     <div className="shell">
       <header className="topbar">
         <Link href={home} className="brand"><Logo />TriageDesk</Link>
-        <span />
         <div className="account">
           <div className="what">
             <strong>{profile.full_name}</strong><span className="hint">{profile.company?.name ?? LABELS[profile.role]}</span>
@@ -22,7 +21,7 @@ export function Shell({ profile, children }: { profile: Profile; children: React
         </div>
       </header>
       <nav className="dock" aria-label="Tools">
-        <Link href={home} aria-label="Tickets" aria-current="page">
+        <Link href={home} aria-label="Tickets" aria-current="true">
           <LayoutGrid size={18} aria-hidden="true" /><span className="tip" aria-hidden="true">Tickets</span>
         </Link>
         <hr />

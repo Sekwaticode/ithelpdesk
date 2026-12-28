@@ -3,8 +3,8 @@
 A help desk for a small IT support company that looks after other small businesses. Clients describe a problem in plain
 English, and a technician reviews and answers every ticket.
 
-The full plan is in [SPEC.md](SPEC.md). **Phase 1 (foundation) is built:** accounts, roles, access rules and sample data.
-Reporting problems, replying and AI triage come in later phases.
+The full plan is in [SPEC.md](SPEC.md). **Phases 1 and 2 are built:** clients report problems and
+follow them, and technicians work through a queue, reply by hand and change statuses. AI triage comes next.
 
 ## Set it up
 
@@ -49,6 +49,9 @@ npm test
   readable by the client.
 - **The web app never uses the service role key,** which skips every rule. Only the seed script does.
 - **Every page checks the role on the server.** Hiding a link is not protection.
+- **Each person can open ten tickets an hour.** The database counts them, so calling the API directly does not get around it.
+- **Clients see technicians as "Support team".** They have no access to technicians' profiles.
+- **All text is shown as plain text.** HTML typed into a ticket is displayed, never run.
 - **There is no sign-up.** If one is created anyway, an account without a profile can see nothing.
 
 ## Hosting

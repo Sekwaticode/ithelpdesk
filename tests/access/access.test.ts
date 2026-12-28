@@ -73,7 +73,9 @@ describe("what clients may never do", () => {
   });
 
   test("update or delete tickets, or post as someone else", async () => {
-    expect((await alice.db.from("tickets").update({ status: "resolved" }).eq("id", ticketA)).error?.code).toBe(DENIED);
+    expect(await must(alice.db.from("tickets").update({ status: "resolved" }).eq("id", ticketA).select())).toEqual([]);
+    expect((await must(admin.from("tickets").select("status").eq("id", ticketA).single())).status).toBe("new");
+    expect((await alice.db.from("tickets").update({ priority: "urgent" }).eq("id", ticketA)).error?.code).toBe(DENIED);
     expect((await alice.db.from("tickets").delete().eq("id", ticketA)).error?.code).toBe(DENIED);
     const forged = { ticket_id: ticketA, body: "x", author_id: tech.id };
     expect((await alice.db.from("messages").insert(forged)).error?.code).toBe(DENIED);

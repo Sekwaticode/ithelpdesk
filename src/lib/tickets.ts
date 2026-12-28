@@ -1,16 +1,77 @@
 import "server-only";
-import type { Priority, Status } from "./constants";
+import { cache } from "react";
+import type { Category, Priority, Status } from "./constants";
 import { userClient } from "./supabase/server";
+import { referenceSchema, type QueueFilters } from "./ticket-input";
 
-export type TicketRow = {
-  id: string; reference: string; title: string; status: Status; priority: Priority; company: { name: string };
+// Nothing here filters by the viewer's company, on purpose: every query runs as the signed-in person, and the database
+// returns only the rows they may see.
+
+export type ClientTicket = { id: string; reference: string; title: string; status: Status; updated_at: string };
+export type QueueTicket = {
+  id: string; reference: string; title: string; status: Status; priority: Priority; source: "client" | "alert";
+  created_at: string; company: { name: string };
+};
+export type Ticket = QueueTicket & {
+  description: string; category: Category; created_by: string | null; author: { full_name: string } | null;
+  updated_at: string; resolved_at: string | null;
+};
+export type Message = {
+  id: string; body: string; created_at: string; author_id: string;
+  /** Null when the viewer may not see the author's profile. */
+  author: { full_name: string; role: "client" | "technician" } | null;
 };
 
-/** Every ticket the signed-in person may see. There is no company filter here on purpose: the database applies it. */
-export async function visibleTickets(): Promise<TicketRow[]> {
+export const QUEUE_LIMIT = 200;
+
+function loaded<T>({ data, error }: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {
+  if (error || data === null) throw new Error(`Could not load ${what}: ${error?.message ?? "no data"}`);
+  return data as NonNullable<T>;
+}
+
+/** Open tickets first, then the most recently fixed. */
+export async function clientTickets() {
+  return loaded(await (await userClient())
+    .from("tickets").select("id, reference, title, status, updated_at")
+    .order("resolved_at", { ascending: false, nullsFirst: true }).order("updated_at", { ascending: false })
+    .overrideTypes<ClientTicket[], { merge: false }>(), "tickets");
+}
+
+/** Most pressing first, then oldest. */
+export async function queueTickets({ status, priority, company }: QueueFilters) {
+  let query = (await userClient())
+    .from("tickets").select("id, reference, title, status, priority, source, created_at, company:companies(name)", { count: "exact" });
+  if (status === "open") query = query.neq("status", "resolved");
+  else if (status !== "all") query = query.eq("status", status);
+  if (priority) query = query.eq("priority", priority);
+  if (company) query = query.eq("company_id", company);
+  const result = await query
+    .order("priority", { ascending: false }).order("created_at").limit(QUEUE_LIMIT)
+    .overrideTypes<QueueTicket[], { merge: false }>();
+  return { tickets: loaded(result, "the queue"), total: result.count ?? 0 };
+}
+
+export async function companies() {
+  return loaded(await (await userClient())
+    .from("companies").select("id, name").order("name")
+    .overrideTypes<{ id: string; name: string }[], { merge: false }>(), "companies");
+}
+
+/** Null both for tickets that do not exist and for ones the viewer may not see. */
+export const ticketByReference = cache(async (reference: string): Promise<Ticket | null> => {
+  if (!referenceSchema.safeParse(reference).success) return null;
   const { data, error } = await (await userClient())
-    .from("tickets").select("id, reference, title, status, priority, company:companies(name)")
-    .order("created_at", { ascending: false }).overrideTypes<TicketRow[], { merge: false }>();
-  if (error) throw new Error(`Could not load tickets: ${error.message}`);
+    .from("tickets")
+    .select(`id, reference, title, description, category, priority, status, source, created_by, created_at, updated_at,
+      resolved_at, company:companies(name), author:profiles!created_by(full_name)`)
+    .eq("reference", reference).maybeSingle().overrideTypes<Ticket, { merge: false }>();
+  if (error) throw new Error(`Could not load the ticket: ${error.message}`);
   return data;
+});
+
+export async function ticketMessages(ticketId: string) {
+  return loaded(await (await userClient())
+    .from("messages").select("id, body, created_at, author_id, author:profiles(full_name, role)")
+    .eq("ticket_id", ticketId).order("created_at").order("id")
+    .overrideTypes<Message[], { merge: false }>(), "messages");
 }
